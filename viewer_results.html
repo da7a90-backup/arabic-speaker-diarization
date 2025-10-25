@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diarization Results Viewer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; }
+        .container { max-width: 1600px; margin: 0 auto; padding: 20px; }
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 30px; border-radius: 12px; margin-bottom: 30px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); }
+        .header h1 { font-size: 2.5em; margin-bottom: 10px; }
+        .header .subtitle { opacity: 0.9; font-size: 1.1em; }
+        
+        .info-section { background: white; padding: 25px; border-radius: 12px; margin-bottom: 25px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }
+        .info-card { background: linear-gradient(135deg, #f6f8fb 0%, #e9ecef 100%); padding: 15px; border-radius: 8px; border-left: 4px solid #667eea; }
+        .info-card .label { font-size: 0.9em; color: #666; margin-bottom: 5px; }
+        .info-card .value { font-size: 1.8em; font-weight: bold; color: #333; }
+        
+        .audio-section { background: white; padding: 25px; border-radius: 12px; margin-bottom: 25px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .active-speakers-display { font-size: 1.3em; color: #e74c3c; font-weight: bold; text-align: center; margin-bottom: 20px; min-height: 30px; }
+        
+        .audio-controls { display: flex; align-items: center; gap: 15px; margin-bottom: 20px; flex-wrap: wrap; }
+        .btn { padding: 12px 24px; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; transition: all 0.3s; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 6px 12px rgba(0,0,0,0.2); }
+        .btn-primary { background: #667eea; color: white; }
+        .btn-secondary { background: #e0e7ff; color: #667eea; }
+        .btn-danger { background: #ef4444; color: white; display: none; }
+        .btn-danger.visible { display: block; }
+        .btn-speed { background: #f0f0f0; color: #333; min-width: 80px; }
+        .btn-speed.active { background: #667eea; color: white; }
+        
+        .time-display { font-size: 1.2em; font-weight: bold; color: #333; padding: 12px 20px; background: #f0f0f0; border-radius: 8px; }
+        
+        .progress-bar { width: 100%; height: 8px; background: #e0e0e0; border-radius: 4px; cursor: pointer; margin-bottom: 20px; position: relative; }
+        .progress-fill { height: 100%; background: linear-gradient(90deg, #667eea 0%, #764ba2 100%); border-radius: 4px; width: 0%; transition: width 0.1s; }
+        
+        /* Overview minimap - for navigation only */
+        .timeline-overview { 
+            position: relative; 
+            width: 100%; 
+            height: 80px; 
+            background: #f8f9fa; 
+            border-radius: 8px; 
+            margin-bottom: 15px;
+            border: 2px solid #e0e0e0;
+            touch-action: none; /* Prevent default touch behaviors */
+        }
+        .overview-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            border-radius: 6px;
+            cursor: default;
+            touch-action: none;
+        }
+        .viewport-indicator {
+            position: absolute;
+            top: 0;
+            height: 100%;
+            background: rgba(102, 126, 234, 0.25);
+            border: 3px solid #667eea;
+            border-radius: 4px;
+            cursor: grab;
+            box-shadow: 0 2px 8px rgba(102, 126, 234, 0.4);
+            transition: none;
+            touch-action: none;
+        }
+        .viewport-indicator:active {
+            cursor: grabbing;
+            background: rgba(102, 126, 234, 0.35);
+        }
+        
+        /* Detailed zoom view - 15 minute window */
+        .timeline-zoom { 
+            position: relative; 
+            width: 100%; 
+            height: 120px; 
+            background: #f8f9fa; 
+            border-radius: 8px; 
+            margin-bottom: 15px;
+            cursor: pointer;
+            border: 2px solid #667eea;
+            overflow: hidden;
+            touch-action: none;
+        }
+        .zoom-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            border-radius: 6px;
+            touch-action: none;
+        }
+        .timeline-marker { 
+            position: absolute; 
+            top: 0; 
+            width: 2px; 
+            height: 100%; 
+            background: #e74c3c; 
+            z-index: 100; 
+            pointer-events: none;
+            box-shadow: 0 0 4px rgba(231, 76, 60, 0.6);
+        }
+        
+        .speakers-section { background: linear-gradient(135deg, #faf8f3 0%, #f5f0e8 100%); padding: 25px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+        .speakers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 15px; margin-top: 15px; }
+        .speaker-card { 
+            padding: 15px; 
+            border-radius: 8px; 
+            border: 2px solid transparent;
+            transition: transform 0.2s, box-shadow 0.2s, filter 0.2s;
+            cursor: pointer;
+            color: white;
+            font-weight: 500;
+            position: relative;
+            will-change: transform;
+        }
+        .speaker-card:hover { 
+            transform: translateY(-2px); 
+            box-shadow: 0 6px 16px rgba(0,0,0,0.3);
+            filter: brightness(1.1);
+        }
+        .speaker-card.active { 
+            filter: brightness(1.3) saturate(1.3);
+            transform: scale(1.15);
+            z-index: 10;
+            border: 4px solid #ffffff;
+            animation: glow 1.5s ease-in-out infinite alternate;
+        }
+        .speaker-card.focused {
+            border: 3px solid #fff;
+            filter: brightness(1.2) saturate(1.4);
+        }
+        .speaker-card.focused.active {
+            filter: brightness(1.4) saturate(1.5);
+            transform: scale(1.2);
+            border: 5px solid #ffffff;
+        }
+        @keyframes glow {
+            from {
+                box-shadow: 0 0 20px rgba(255, 255, 255, 0.6), 0 0 30px rgba(0, 0, 0, 0.3);
+            }
+            to {
+                box-shadow: 0 0 30px rgba(255, 255, 255, 1), 0 0 50px rgba(0, 0, 0, 0.5);
+            }
+        }
+        .speaker-card .speaker-name { font-weight: bold; font-size: 1.1em; margin-bottom: 5px; color: white; }
+        .speaker-card .speaker-time { font-size: 0.9em; opacity: 0.9; color: white; }
+        
+        .tooltip { 
+            position: absolute; 
+            background: rgba(0,0,0,0.9); 
+            color: white; 
+            padding: 8px 12px; 
+            border-radius: 6px; 
+            font-size: 0.9em; 
+            pointer-events: none; 
+            z-index: 1000;
+            display: none;
+            white-space: nowrap;
+        }
+        
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.95);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 9999;
+        }
+        
+        .loading-overlay.visible {
+            display: flex;
+        }
+        
+        .loading-content {
+            text-align: center;
+            padding: 40px;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+        }
+        
+        .loading-spinner {
+            width: 60px;
+            height: 60px;
+            margin: 0 auto 20px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .loading-text {
+            font-size: 1.2em;
+            color: #333;
+            font-weight: 500;
+        }
+
+        /* Mobile optimizations */
+        @media (max-width: 768px) {
+            .container { padding: 10px; }
+            .header { padding: 20px; }
+            .header h1 { font-size: 1.8em; }
+            .speakers-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+            .speaker-card { padding: 10px; }
+            .speaker-card .speaker-name { font-size: 0.9em; margin-bottom: 3px; }
+            .speaker-card .speaker-time { font-size: 0.75em; }
+            .audio-controls { gap: 8px; }
+            .btn { padding: 10px 16px; font-size: 14px; }
+            .active-speakers-display { font-size: 1.1em; }
+            .info-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+        }
+
+        @media (max-width: 480px) {
+            .speakers-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+            .speaker-card { padding: 8px; }
+            .speaker-card .speaker-name { font-size: 0.85em; }
+            .speaker-card .speaker-time { font-size: 0.7em; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎙️ Speaker Diarization Viewer</h1>
+            <div class="subtitle" id="audioFileName">Loading...</div>
+        </div>
+
+        <div class="info-section">
+            <h3 style="margin-bottom: 15px;">Results Summary</h3>
+            <div class="info-grid">
+                <div class="info-card">
+                    <div class="label">Speakers</div>
+                    <div class="value" id="numSpeakers">-</div>
+                </div>
+                <div class="info-card">
+                    <div class="label">Segments</div>
+                    <div class="value" id="numSegments">-</div>
+                </div>
+                <div class="info-card">
+                    <div class="label">Duration</div>
+                    <div class="value" id="durationDisplay">-</div>
+                </div>
+                <div class="info-card">
+                    <div class="label">Overlap</div>
+                    <div class="value" id="overlapRatio">-</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="audio-section">
+            <h3 style="margin-bottom: 15px;">Audio Player & Timeline</h3>
+            <div class="active-speakers-display" id="activeSpeakersDisplay">Currently speaking: none</div>
+            
+            <audio id="audioPlayer" style="display: none;"></audio>
+            
+            <div class="audio-controls">
+                <button class="btn btn-primary" onclick="togglePlay()" id="playBtn">▶ Play</button>
+                <button class="btn btn-secondary" onclick="seek(-5)">⏪ 5s</button>
+                <button class="btn btn-secondary" onclick="seek(5)">5s ⏩</button>
+                <button class="btn btn-speed active" onclick="setSpeed(1)" id="speed1x">1x</button>
+                <button class="btn btn-speed" onclick="setSpeed(1.5)" id="speed1_5x">1.5x</button>
+                <button class="btn btn-speed" onclick="setSpeed(2)" id="speed2x">2x</button>
+                <button class="btn btn-danger" onclick="clearAllFocus()" id="clearFocusBtn">Clear Focus</button>
+                <div class="time-display" id="timeDisplay">0:00 / 0:00</div>
+            </div>
+            
+            <div class="progress-bar" onclick="seekToPercent(event)">
+                <div class="progress-fill" id="progressFill"></div>
+            </div>
+            
+            <h4 style="margin-bottom: 10px;">Overview - Full Timeline (drag blue box to navigate)</h4>
+            <div class="timeline-overview" id="timelineOverview">
+                <canvas id="overviewCanvas" class="overview-canvas"></canvas>
+                <div class="viewport-indicator" id="viewportIndicator"></div>
+            </div>
+            
+            <h4 style="margin-bottom: 10px;">Zoom View - 15 Minute Window (click to jump)</h4>
+            <div class="timeline-zoom" id="timelineZoom">
+                <canvas id="zoomCanvas" class="zoom-canvas"></canvas>
+                <div class="timeline-marker" id="timelineMarker"></div>
+            </div>
+        </div>
+
+        <div class="speakers-section">
+            <h3>Speakers</h3>
+            <div class="speakers-grid" id="speakersGrid"></div>
+        </div>
+    </div>
+
+    <div class="tooltip" id="tooltip"></div>
+    
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loading-content">
+            <div class="loading-spinner"></div>
+            <div class="loading-text" id="loadingText">Loading diarization data...</div>
+        </div>
+    </div>
+
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const audioFile = urlParams.get('audio');
+        const resultsFile = urlParams.get('results');
+        
+        const audio = document.getElementById('audioPlayer');
+        let segments = [];
+        let speakers = [];
+        let duration = 0;
+        let currentSpeed = 1;
+        let focusedSpeaker = null;
+        let focusedSegments = [];
+        
+        // Fixed 15-minute zoom window
+        const ZOOM_WINDOW_DURATION = 15 * 60; // 15 minutes in seconds
+        let viewportStart = 0; // start time of 15-min window
+        
+        // Dragging state
+        let isDragging = false;
+        let dragStartX = 0;
+        let dragStartViewportStart = 0;
+        
+        // Performance optimization
+        let speakerCardElements = {};
+        let lastActiveSpeakers = new Set();
+        let updateScheduled = false;
+        
+        // Canvas elements
+        let overviewCanvas = null;
+        let overviewCtx = null;
+        let zoomCanvas = null;
+        let zoomCtx = null;
+        let overviewWidth = 0;
+        let zoomWidth = 0;
+        let canvasHeight = 0;
+        
+        // Spatial index
+        let segmentsByTime = [];
+        const TIME_BUCKET_SIZE = 1;
+
+        const speakerColors = [
+            '#e74c3c', '#3498db', '#2ecc71', '#f39c12', '#9b59b6', 
+            '#1abc9c', '#e91e63', '#ff5722', '#00bcd4', '#4caf50',
+            '#ff9800', '#673ab7', '#009688', '#8bc34a', '#ffc107',
+            '#795548', '#607d8b', '#f44336', '#2196f3', '#cddc39',
+            '#ff6f00', '#7c4dff', '#00e676', '#ff1744', '#40c4ff',
+            '#b388ff', '#69f0ae', '#ffd740', '#ff6e40', '#18ffff',
+            '#ea80fc', '#76ff03', '#ffab40', '#e040fb', '#00e5ff',
+            '#ffea00', '#d500f9', '#00b8d4', '#aeea00', '#ff3d00'
+        ];
+
+        function hexToRgb(hex) {
+            const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+            return result ? {
+                r: parseInt(result[1], 16),
+                g: parseInt(result[2], 16),
+                b: parseInt(result[3], 16)
+            } : null;
+        }
+
+        function showLoading(message) {
+            document.getElementById('loadingText').textContent = message;
+            document.getElementById('loadingOverlay').classList.add('visible');
+        }
+
+        function hideLoading() {
+            document.getElementById('loadingOverlay').classList.remove('visible');
+        }
+
+        function buildSpatialIndex() {
+            const numBuckets = Math.ceil(duration / TIME_BUCKET_SIZE);
+            segmentsByTime = Array.from({ length: numBuckets }, () => []);
+            
+            segments.forEach((seg, idx) => {
+                const startBucket = Math.floor(seg.start / TIME_BUCKET_SIZE);
+                const endBucket = Math.floor(seg.end / TIME_BUCKET_SIZE);
+                
+                for (let i = startBucket; i <= endBucket && i < numBuckets; i++) {
+                    segmentsByTime[i].push(idx);
+                }
+            });
+        }
+
+        function getSegmentsAtTime(time) {
+            const bucket = Math.floor(time / TIME_BUCKET_SIZE);
+            if (bucket < 0 || bucket >= segmentsByTime.length) return [];
+            
+            const indices = segmentsByTime[bucket];
+            const activeSegments = [];
+            
+            for (let idx of indices) {
+                const seg = segments[idx];
+                if (seg.start <= time && time <= seg.end) {
+                    activeSegments.push(seg);
+                }
+            }
+            
+            return activeSegments;
+        }
+
+        async function loadResults() {
+            if (!audioFile || !resultsFile) {
+                alert('Missing audio or results parameter in URL');
+                return;
+            }
+
+            try {
+                showLoading('Loading diarization results...');
+                
+                const response = await fetch(`/api/file?file=${resultsFile}`);
+                const results = await response.json();
+                
+                showLoading('Loading segments data...');
+                const segmentsResponse = await fetch(`/api/file?file=${results.output_files.segments}`);
+                segments = await segmentsResponse.json();
+                
+                audio.src = `/api/audio?file=${audioFile}`;
+                speakers = [...new Set(segments.map(s => s.speaker))].sort();
+                
+                document.getElementById('audioFileName').textContent = results.audio_file;
+                document.getElementById('numSpeakers').textContent = results.num_speakers;
+                document.getElementById('numSegments').textContent = results.num_segments;
+                document.getElementById('durationDisplay').textContent = formatTime(results.duration);
+                document.getElementById('overlapRatio').textContent = (results.overlap_ratio * 100).toFixed(1) + '%';
+                
+                duration = results.duration;
+                
+                showLoading('Building spatial index...');
+                await new Promise(resolve => setTimeout(resolve, 10));
+                buildSpatialIndex();
+                
+                showLoading('Rendering timeline...');
+                await new Promise(resolve => setTimeout(resolve, 10));
+                initTimeline();
+                
+                showLoading('Rendering speakers...');
+                await new Promise(resolve => setTimeout(resolve, 10));
+                renderSpeakers();
+                
+                audio.addEventListener('timeupdate', scheduleUpdate);
+                audio.addEventListener('loadedmetadata', () => {
+                    duration = audio.duration;
+                });
+                
+                hideLoading();
+                
+            } catch (error) {
+                hideLoading();
+                console.error('Failed to load results:', error);
+                alert('Failed to load results: ' + error.message);
+            }
+        }
+
+        function initTimeline() {
+            // Setup overview canvas
+            overviewCanvas = document.getElementById('overviewCanvas');
+            const overviewContainer = document.getElementById('timelineOverview');
+            overviewCtx = overviewCanvas.getContext('2d', { alpha: false });
+            
+            const dpr = window.devicePixelRatio || 1;
+            const overviewRect = overviewContainer.getBoundingClientRect();
+            overviewWidth = overviewRect.width;
+            const overviewHeight = overviewRect.height;
+            
+            overviewCanvas.width = overviewWidth * dpr;
+            overviewCanvas.height = overviewHeight * dpr;
+            overviewCanvas.style.width = overviewWidth + 'px';
+            overviewCanvas.style.height = overviewHeight + 'px';
+            overviewCtx.scale(dpr, dpr);
+            
+            // Setup zoom canvas
+            zoomCanvas = document.getElementById('zoomCanvas');
+            const zoomContainer = document.getElementById('timelineZoom');
+            zoomCtx = zoomCanvas.getContext('2d', { alpha: false });
+            
+            const zoomRect = zoomContainer.getBoundingClientRect();
+            zoomWidth = zoomRect.width;
+            canvasHeight = zoomRect.height;
+            
+            zoomCanvas.width = zoomWidth * dpr;
+            zoomCanvas.height = canvasHeight * dpr;
+            zoomCanvas.style.width = zoomWidth + 'px';
+            zoomCanvas.style.height = canvasHeight + 'px';
+            zoomCtx.scale(dpr, dpr);
+            
+            drawOverviewCanvas();
+            drawZoomCanvas();
+            
+            // Viewport indicator drag - MOUSE EVENTS
+            const viewportIndicator = document.getElementById('viewportIndicator');
+            viewportIndicator.addEventListener('mousedown', startDrag);
+            document.addEventListener('mousemove', drag);
+            document.addEventListener('mouseup', endDrag);
+            
+            // Viewport indicator drag - TOUCH EVENTS
+            viewportIndicator.addEventListener('touchstart', startDragTouch, { passive: false });
+            document.addEventListener('touchmove', dragTouch, { passive: false });
+            document.addEventListener('touchend', endDragTouch);
+            
+            // Zoom view handlers - MOUSE
+            zoomContainer.addEventListener('click', handleZoomClick);
+            zoomContainer.addEventListener('mousemove', handleZoomHover);
+            zoomContainer.addEventListener('mouseleave', hideTooltip);
+            
+            // Zoom view handlers - TOUCH
+            zoomContainer.addEventListener('touchend', handleZoomTouch, { passive: false });
+            
+            // Resize
+            window.addEventListener('resize', () => {
+                const overviewRect = overviewContainer.getBoundingClientRect();
+                overviewWidth = overviewRect.width;
+                overviewCanvas.width = overviewWidth * dpr;
+                overviewCanvas.style.width = overviewWidth + 'px';
+                overviewCtx.scale(dpr, dpr);
+                
+                const zoomRect = zoomContainer.getBoundingClientRect();
+                zoomWidth = zoomRect.width;
+                canvasHeight = zoomRect.height;
+                zoomCanvas.width = zoomWidth * dpr;
+                zoomCanvas.height = canvasHeight * dpr;
+                zoomCanvas.style.width = zoomWidth + 'px';
+                zoomCanvas.style.height = canvasHeight + 'px';
+                zoomCtx.scale(dpr, dpr);
+                
+                drawOverviewCanvas();
+                drawZoomCanvas();
+            });
+        }
+
+        // MOUSE EVENT HANDLERS
+        function startDrag(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            isDragging = true;
+            dragStartX = e.clientX;
+            dragStartViewportStart = viewportStart;
+            
+            // CRITICAL: Remove timeupdate listener to prevent conflicts
+            audio.removeEventListener('timeupdate', scheduleUpdate);
+        }
+
+        function drag(e) {
+            if (!isDragging) return;
+            
+            const deltaX = e.clientX - dragStartX;
+            const deltaTime = (deltaX / overviewWidth) * duration;
+            
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            viewportStart = Math.max(0, Math.min(duration - windowDuration, dragStartViewportStart + deltaTime));
+            
+            updateViewportIndicator();
+            drawZoomCanvas();
+        }
+
+        function endDrag() {
+            if (!isDragging) return;
+            isDragging = false;
+            
+            // Update audio to center of viewport
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            const targetTime = viewportStart + windowDuration / 2;
+            
+            // Wait for seeking to complete before re-adding listener
+            let seekTimeout;
+            const onSeeked = () => {
+                clearTimeout(seekTimeout);
+                audio.removeEventListener('seeked', onSeeked);
+                audio.addEventListener('timeupdate', scheduleUpdate);
+            };
+            
+            audio.addEventListener('seeked', onSeeked);
+            audio.currentTime = targetTime;
+            
+            // Fallback in case seeked doesn't fire (if already at position)
+            seekTimeout = setTimeout(() => {
+                audio.removeEventListener('seeked', onSeeked);
+                audio.addEventListener('timeupdate', scheduleUpdate);
+            }, 100);
+        }
+
+        // TOUCH EVENT HANDLERS
+        function startDragTouch(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            isDragging = true;
+            dragStartX = e.touches[0].clientX;
+            dragStartViewportStart = viewportStart;
+            
+            // CRITICAL: Remove timeupdate listener to prevent conflicts
+            audio.removeEventListener('timeupdate', scheduleUpdate);
+        }
+
+        function dragTouch(e) {
+            if (!isDragging) return;
+            e.preventDefault();
+            
+            const deltaX = e.touches[0].clientX - dragStartX;
+            const deltaTime = (deltaX / overviewWidth) * duration;
+            
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            viewportStart = Math.max(0, Math.min(duration - windowDuration, dragStartViewportStart + deltaTime));
+            
+            updateViewportIndicator();
+            drawZoomCanvas();
+        }
+
+        function endDragTouch(e) {
+            if (!isDragging) return;
+            isDragging = false;
+            
+            // Update audio to center of viewport
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            const targetTime = viewportStart + windowDuration / 2;
+            
+            // Wait for seeking to complete before re-adding listener
+            let seekTimeout;
+            const onSeeked = () => {
+                clearTimeout(seekTimeout);
+                audio.removeEventListener('seeked', onSeeked);
+                audio.addEventListener('timeupdate', scheduleUpdate);
+            };
+            
+            audio.addEventListener('seeked', onSeeked);
+            audio.currentTime = targetTime;
+            
+            // Fallback in case seeked doesn't fire
+            seekTimeout = setTimeout(() => {
+                audio.removeEventListener('seeked', onSeeked);
+                audio.addEventListener('timeupdate', scheduleUpdate);
+            }, 100);
+        }
+
+        function drawOverviewCanvas() {
+            overviewCtx.fillStyle = '#f8f9fa';
+            overviewCtx.fillRect(0, 0, overviewWidth, 80);
+            
+            segments.forEach((seg) => {
+                const x = (seg.start / duration) * overviewWidth;
+                const width = ((seg.end - seg.start) / duration) * overviewWidth;
+                
+                if (focusedSpeaker) {
+                    if (seg.speaker === focusedSpeaker) {
+                        const color = speakerColors[seg.speaker_index % speakerColors.length];
+                        overviewCtx.fillStyle = color;
+                    } else {
+                        overviewCtx.fillStyle = '#d0d0d0';
+                    }
+                } else {
+                    const color = speakerColors[seg.speaker_index % speakerColors.length];
+                    overviewCtx.fillStyle = color;
+                }
+                
+                overviewCtx.fillRect(x, 0, Math.max(width, 1), 80);
+            });
+            
+            updateViewportIndicator();
+        }
+
+        function updateViewportIndicator() {
+            const indicator = document.getElementById('viewportIndicator');
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            const startPercent = (viewportStart / duration) * 100;
+            const widthPercent = (windowDuration / duration) * 100;
+            
+            indicator.style.left = startPercent + '%';
+            indicator.style.width = Math.max(widthPercent, 2) + '%';
+        }
+
+        function drawZoomCanvas() {
+            zoomCtx.fillStyle = '#f8f9fa';
+            zoomCtx.fillRect(0, 0, zoomWidth, canvasHeight);
+            
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            const windowEnd = Math.min(viewportStart + windowDuration, duration);
+            
+            segments.forEach((seg) => {
+                if (seg.end < viewportStart || seg.start > windowEnd) return;
+                
+                const segStart = Math.max(seg.start, viewportStart);
+                const segEnd = Math.min(seg.end, windowEnd);
+                
+                const x = ((segStart - viewportStart) / windowDuration) * zoomWidth;
+                const width = ((segEnd - segStart) / windowDuration) * zoomWidth;
+                
+                if (focusedSpeaker) {
+                    if (seg.speaker === focusedSpeaker) {
+                        const color = speakerColors[seg.speaker_index % speakerColors.length];
+                        zoomCtx.fillStyle = color;
+                    } else {
+                        zoomCtx.fillStyle = '#d0d0d0';
+                    }
+                } else {
+                    const color = speakerColors[seg.speaker_index % speakerColors.length];
+                    zoomCtx.fillStyle = color;
+                }
+                
+                zoomCtx.fillRect(x, 0, Math.max(width, 1), canvasHeight);
+                
+                if (seg.is_overlap) {
+                    zoomCtx.fillStyle = '#e74c3c';
+                    zoomCtx.fillRect(x, 0, Math.max(width, 1), 3);
+                }
+            });
+            
+            updateMarkerPosition();
+        }
+
+        function updateMarkerPosition() {
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            const windowEnd = viewportStart + windowDuration;
+            
+            const marker = document.getElementById('timelineMarker');
+            
+            if (audio.currentTime >= viewportStart && audio.currentTime <= windowEnd) {
+                const x = ((audio.currentTime - viewportStart) / windowDuration) * zoomWidth;
+                marker.style.left = x + 'px';
+                marker.style.display = 'block';
+            } else {
+                marker.style.display = 'none';
+            }
+        }
+
+        function handleZoomClick(e) {
+            const rect = zoomCanvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            const clickPercent = x / zoomWidth;
+            const time = viewportStart + (clickPercent * windowDuration);
+            
+            if (focusedSpeaker) {
+                const segsAtTime = getSegmentsAtTime(time);
+                const focusedSegAtTime = segsAtTime.find(s => s.speaker === focusedSpeaker);
+                if (!focusedSegAtTime) return;
+            }
+            
+            audio.currentTime = time;
+            if (audio.paused) {
+                audio.play();
+            }
+        }
+
+        function handleZoomTouch(e) {
+            e.preventDefault();
+            const touch = e.changedTouches[0];
+            const rect = zoomCanvas.getBoundingClientRect();
+            const x = touch.clientX - rect.left;
+            
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            const clickPercent = x / zoomWidth;
+            const time = viewportStart + (clickPercent * windowDuration);
+            
+            if (focusedSpeaker) {
+                const segsAtTime = getSegmentsAtTime(time);
+                const focusedSegAtTime = segsAtTime.find(s => s.speaker === focusedSpeaker);
+                if (!focusedSegAtTime) return;
+            }
+            
+            audio.currentTime = time;
+            if (audio.paused) {
+                audio.play();
+            }
+        }
+
+        function handleZoomHover(e) {
+            const rect = zoomCanvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            const hoverPercent = x / zoomWidth;
+            const time = viewportStart + (hoverPercent * windowDuration);
+            
+            const activeSegs = getSegmentsAtTime(time);
+            if (activeSegs.length > 0) {
+                showTooltip(e, activeSegs[0]);
+            } else {
+                hideTooltip();
+            }
+        }
+
+        function renderSpeakers() {
+            const grid = document.getElementById('speakersGrid');
+            grid.innerHTML = '';
+            
+            const fragment = document.createDocumentFragment();
+            
+            speakers.forEach((speaker, i) => {
+                const speakerSegments = segments.filter(s => s.speaker === speaker);
+                const totalTime = speakerSegments.reduce((sum, s) => sum + (s.end - s.start), 0);
+                
+                const card = document.createElement('div');
+                card.className = 'speaker-card';
+                card.id = 'speaker-' + i;
+                card.style.backgroundColor = speakerColors[i % speakerColors.length];
+                card.onclick = () => setExclusiveFocus(speaker);
+                
+                card.innerHTML = `
+                    <div class="speaker-name">${speaker}</div>
+                    <div class="speaker-time">${formatTime(totalTime)} (${speakerSegments.length})</div>
+                `;
+                
+                fragment.appendChild(card);
+                speakerCardElements[speaker] = card;
+            });
+            
+            grid.appendChild(fragment);
+        }
+
+        function setExclusiveFocus(speaker) {
+            if (focusedSpeaker === speaker) {
+                focusedSpeaker = null;
+            } else {
+                focusedSpeaker = speaker;
+            }
+            updateFocusMode();
+        }
+
+        function updateFocusMode() {
+            const isInFocusMode = focusedSpeaker !== null;
+            
+            document.getElementById('clearFocusBtn').classList.toggle('visible', isInFocusMode);
+            
+            speakers.forEach(spk => {
+                const card = speakerCardElements[spk];
+                if (spk === focusedSpeaker) {
+                    card.classList.add('focused');
+                } else {
+                    card.classList.remove('focused');
+                }
+            });
+            
+            drawOverviewCanvas();
+            drawZoomCanvas();
+            
+            if (isInFocusMode) {
+                focusedSegments = segments
+                    .filter(s => s.speaker === focusedSpeaker)
+                    .sort((a, b) => a.start - b.start);
+            } else {
+                focusedSegments = [];
+            }
+        }
+
+        function clearAllFocus() {
+            focusedSpeaker = null;
+            updateFocusMode();
+        }
+
+        function showTooltip(e, seg) {
+            const tooltip = document.getElementById('tooltip');
+            tooltip.style.display = 'block';
+            tooltip.innerHTML = `
+                <strong>${seg.speaker}</strong><br>
+                ${formatTime(seg.start)} → ${formatTime(seg.end)}<br>
+                ${seg.is_overlap ? '⚠️ Overlap with: ' + seg.overlapping_with.join(', ') : ''}
+            `;
+            tooltip.style.left = e.pageX + 10 + 'px';
+            tooltip.style.top = e.pageY + 10 + 'px';
+        }
+
+        function hideTooltip() {
+            document.getElementById('tooltip').style.display = 'none';
+        }
+
+        function togglePlay() {
+            if (audio.paused) {
+                if (focusedSpeaker && focusedSegments.length > 0) {
+                    const cur = audio.currentTime;
+                    const inSegment = focusedSegments.some(s => s.start <= cur && cur <= s.end);
+                    if (!inSegment) {
+                        audio.currentTime = focusedSegments[0].start;
+                    }
+                }
+                audio.play();
+                document.getElementById('playBtn').textContent = '⏸ Pause';
+            } else {
+                audio.pause();
+                document.getElementById('playBtn').textContent = '▶ Play';
+            }
+        }
+
+        function seek(seconds) {
+            audio.currentTime = Math.max(0, Math.min(duration, audio.currentTime + seconds));
+        }
+
+        function seekToPercent(e) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const percent = (e.clientX - rect.left) / rect.width;
+            audio.currentTime = percent * duration;
+        }
+
+        function setSpeed(speed) {
+            currentSpeed = speed;
+            audio.playbackRate = speed;
+            
+            document.getElementById('speed1x').classList.toggle('active', speed === 1);
+            document.getElementById('speed1_5x').classList.toggle('active', speed === 1.5);
+            document.getElementById('speed2x').classList.toggle('active', speed === 2);
+        }
+
+        function scheduleUpdate() {
+            if (!updateScheduled) {
+                updateScheduled = true;
+                requestAnimationFrame(updateTime);
+            }
+        }
+
+        function updateTime() {
+            updateScheduled = false;
+            const cur = audio.currentTime;
+            
+            // Focus mode: skip to next focused segment
+            if (focusedSpeaker && focusedSegments.length > 0 && !audio.paused) {
+                const currentSegment = focusedSegments.find(s => s.start <= cur && cur <= s.end);
+                
+                if (!currentSegment) {
+                    const nextSegment = focusedSegments.find(s => s.start > cur);
+                    if (nextSegment) {
+                        audio.currentTime = nextSegment.start;
+                        return;
+                    } else {
+                        audio.pause();
+                        audio.currentTime = focusedSegments[0].start;
+                        document.getElementById('playBtn').textContent = '▶ Play';
+                        return;
+                    }
+                }
+            }
+            
+            document.getElementById('timeDisplay').textContent = 
+                formatTime(cur) + ' / ' + formatTime(duration);
+            
+            const percent = (cur / duration * 100);
+            document.getElementById('progressFill').style.width = percent + '%';
+            
+            // Auto-scroll viewport to keep current time visible
+            const windowDuration = Math.min(ZOOM_WINDOW_DURATION, duration);
+            const windowEnd = viewportStart + windowDuration;
+            
+            if (cur < viewportStart || cur > windowEnd) {
+                viewportStart = Math.max(0, Math.min(duration - windowDuration, cur - windowDuration / 2));
+                drawZoomCanvas();
+                updateViewportIndicator();
+            } else {
+                updateMarkerPosition();
+            }
+            
+            const activeSegs = getSegmentsAtTime(cur);
+            const activeSpeakers = new Set(activeSegs.map(s => s.speaker));
+            
+            const speakersChanged = activeSpeakers.size !== lastActiveSpeakers.size ||
+                                   [...activeSpeakers].some(s => !lastActiveSpeakers.has(s));
+            
+            if (speakersChanged) {
+                if (activeSpeakers.size > 0) {
+                    const speakerList = Array.from(activeSpeakers).join(', ');
+                    document.getElementById('activeSpeakersDisplay').textContent = 
+                        `Currently speaking (${activeSpeakers.size}): ${speakerList}`;
+                } else {
+                    document.getElementById('activeSpeakersDisplay').textContent = 'Currently speaking: none';
+                }
+                
+                speakers.forEach(spk => {
+                    const el = speakerCardElements[spk];
+                    if (activeSpeakers.has(spk)) {
+                        el.classList.add('active');
+                    } else {
+                        el.classList.remove('active');
+                    }
+                });
+                
+                lastActiveSpeakers = activeSpeakers;
+            }
+        }
+
+        function formatTime(seconds) {
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return mins + ':' + secs.toString().padStart(2, '0');
+        }
+
+        loadResults();
+    </script>
+</body>
+</html>

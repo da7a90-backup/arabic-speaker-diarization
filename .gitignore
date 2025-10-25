@@ -1,0 +1,27 @@
+# Logs
+logs/
+*.log
+
+# Audio files
+audio_files/
+*.wav
+*.mp3
+
+# Results
+results/
+*_results.json
+*_segments.json
+*.rttm
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+
+# Temp
+*.tar.gz
+optimized_config.yaml
